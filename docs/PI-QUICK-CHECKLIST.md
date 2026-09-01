@@ -2,6 +2,19 @@
 
 Use this for a fast first-time deploy on a fresh Raspberry Pi.
 
+## Updating an existing club install
+
+If the Pi already has this project installed and you only want the newer GUI/features:
+
+```bash
+cd /path/to/pocsag_sdr_web
+git pull
+sudo ./scripts/install.sh
+sudo systemctl restart pager-decode pager-health.timer nginx
+```
+
+Then hard-refresh the browser page so the new JavaScript is loaded.
+
 ## 1. Install the project
 
 ```bash
@@ -59,7 +72,8 @@ DEDUP_WINDOW=60
 
 Notes:
 - `RTL_GAIN=` blank = automatic gain
-- set `RTL_DEVICE` to the index reported by `rtl_test -t`
+- `POCSAG_MODES` must be quoted, e.g. `POCSAG_MODES="POCSAG512 POCSAG1200 POCSAG2400"`
+- set `RTL_DEVICE` to the index reported by `rtl_test`
 
 ## 5. If Raspberry Pi/Debian DVB drivers grab the dongle
 

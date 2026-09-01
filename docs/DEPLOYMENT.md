@@ -8,8 +8,18 @@
 
 ## 2. Install
 
+Fresh install:
+
 ```bash
 sudo ./scripts/install.sh
+```
+
+Existing install update:
+
+```bash
+git pull
+sudo ./scripts/install.sh
+sudo systemctl restart pager-decode pager-health.timer nginx
 ```
 
 The installer will:
@@ -21,6 +31,7 @@ The installer will:
 - install systemd units
 - install nginx site config
 - enable and start `pager-decode.service`, `pager-health.timer`, and `nginx`
+- leave an existing `/etc/pager-sdr-web/pager.env` in place so your SDR/frequency settings are preserved
 
 ## 3. Configure frequency and SDR settings
 
@@ -35,7 +46,7 @@ Key values:
 - `RTL_FREQUENCY` - pager frequency, e.g. `148.7125M`
 - `RTL_DEVICE` - SDR index from `rtl_test`
 - `RTL_GAIN` - blank for auto, or numeric gain
-- `POCSAG_MODES` - default `POCSAG512 POCSAG1200 POCSAG2400`
+- `POCSAG_MODES` - default `"POCSAG512 POCSAG1200 POCSAG2400"` (must be quoted because the env file is sourced by bash)
 - `DEDUP_WINDOW` - duplicate suppression window in seconds
 - `WEB_PORT` - nginx listen port metadata reference; if you change this, also update the nginx site file
 

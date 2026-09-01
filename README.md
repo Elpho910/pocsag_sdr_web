@@ -2,6 +2,7 @@
 
 A lightweight Raspberry Pi + RTL-SDR + nginx web frontend for replacing the classic Windows + PDW POCSAG monitoring stack with a cheap SDR dongle and a browser.
 
+This project packages the working system currently running in Daniel's homelab so it can be redeployed on other Debian/Raspberry Pi hosts.
 
 ## What it does
 
@@ -9,7 +10,7 @@ A lightweight Raspberry Pi + RTL-SDR + nginx web frontend for replacing the clas
 - filters empty/junk lines and timestamps received messages
 - suppresses duplicate statewide/network fan-out pages for 60 seconds
 - writes to a shared log file for multi-user browser viewing
-- serves a simple mobile-friendly web UI with keyword highlights and relative timestamps
+- serves a simple mobile-friendly web UI with configurable highlight rules, heartbeat hiding, and relative timestamps
 - publishes a lightweight health JSON for dashboards and monitoring
 - runs under `systemd` with automatic restart
 - serves the UI through `nginx`
@@ -46,8 +47,8 @@ RTL-SDR dongle
 ## Quick start
 
 ```bash
-Clone the repo
-cd pager-sdr-web
+git clone https://github.com/Elpho910/pocsag_sdr_web.git
+cd pocsag_sdr_web
 sudo ./scripts/install.sh
 sudo nano /etc/pager-sdr-web/pager.env
 sudo systemctl restart pager-decode pager-health.timer nginx
@@ -56,6 +57,27 @@ sudo systemctl restart pager-decode pager-health.timer nginx
 Then browse to:
 
 - `http://<host-ip>:8000`
+
+## Updating an existing install
+
+If the system is already working and you just want the newer GUI/features:
+
+```bash
+cd /path/to/pocsag_sdr_web
+git pull
+sudo ./scripts/install.sh
+sudo systemctl restart pager-decode pager-health.timer nginx
+```
+
+What this update does:
+
+- refreshes the web UI files
+- refreshes helper scripts
+- refreshes systemd units
+- refreshes nginx config
+- keeps your existing `/etc/pager-sdr-web/pager.env`
+
+After the update, hard-refresh the browser page if the old UI is still cached.
 
 ## Default runtime paths
 
@@ -71,6 +93,7 @@ Edit `/etc/pager-sdr-web/pager.env`:
 - `RTL_FREQUENCY=148.7125M`
 - `RTL_DEVICE=0`
 - `RTL_GAIN=` blank for automatic gain
+- `POCSAG_MODES="POCSAG512 POCSAG1200 POCSAG2400"` must stay quoted because the env file is sourced by bash
 - `RTL_SAMPLE_RATE=22050`
 - `DEDUP_WINDOW=60`
 - `WEB_PORT=8000`
