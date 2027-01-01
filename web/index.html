@@ -425,6 +425,7 @@ function renderLines(text){
 // rotation and replacement are detected even if the file has already regrown.
 const tailLimit = 256 * 1024;
 let tail = new Uint8Array(), endOffset = 0, previousLines = '';
+let logTag = null;
 let fetchingLog = false, fetchingHealth = false;
 
 async function readWindow(start) {
@@ -457,14 +458,17 @@ async function readWindow(start) {
   }
   const bytes = new Uint8Array(await r.arrayBuffer());
   if (bytes.length !== size) throw Error('Short read');
-  return {bytes, first, total};
+  return {bytes, first, total, tag:r.headers.get('ETag')};
 }
 
 async function pollLog() {
   const overlap = Math.min(128, tail.length);
   const start = overlap ? endOffset - overlap : null;
   let part = await readWindow(start);
-  const continuous = overlap && part.first === start && part.total >= endOffset &&
+  // A same-size replacement may share its last line with the old file.
+  const replaced = part.total === endOffset && logTag && part.tag && part.tag !== logTag;
+  if (replaced && part.first > 0) part = await readWindow(null);
+  const continuous = !replaced && overlap && part.first === start && part.total >= endOffset &&
     tail.subarray(-overlap).every((b,i) => b === part.bytes[i]);
   if (continuous) {
     if (part.total === endOffset) return;
@@ -474,9 +478,10 @@ async function pollLog() {
     tail = joined.slice(-tailLimit);
   } else {
     if (part.first > 0 && part.bytes.length < tailLimit) part = await readWindow(null);
-    if (endOffset) previousLines = last;
+    if (endOffset) previousLines = replaced ? '' : last;
     tail = part.bytes;
   }
+  logTag = part.tag;
   endOffset = part.total;
   // Keep raw bytes until a newline arrives, including split UTF-8 characters.
   const begin = endOffset > tail.length ? tail.indexOf(10) + 1 : 0;

@@ -13,7 +13,8 @@ if [[ -e $unit ]] && ! grep -qx 'ExecStart=/usr/local/bin/run-pager-decode.sh' "
 fi
 for other in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
   [[ -f $other && $other != "$link" ]] || continue
-  if grep -Eq '^[[:space:]]*listen[[:space:]]+([^;[:space:]]*:)?8000([;[:space:]]|$)' "$other"; then
+  if sed 's/#.*//' "$other" | tr '\n' ' ' |
+    grep -E '(^|[;{}[:space:]])listen[[:space:]]+([^;[:space:]]*:)?8000([;[:space:]]|$)' >/dev/null; then
     die "Port 8000 already configured in $other. Use scripts/update-ui.sh."
   fi
 done

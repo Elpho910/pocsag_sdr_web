@@ -26,6 +26,10 @@ grep -q legacy "$unit"
 unlink "$unit"
 echo 'listen 8000;' >/etc/nginx/sites-enabled/mmng-ui
 if PAGER_USER=tester ./scripts/install.sh; then exit 1; fi
+for layout in 'server { listen 8000; }' $'server {\n  listen\n    [::]:8000 default_server;\n}'; do
+  echo "$layout" >/etc/nginx/sites-enabled/mmng-ui
+  if PAGER_USER=tester ./scripts/install.sh; then exit 1; fi
+done
 unlink /etc/nginx/sites-enabled/mmng-ui
 PAGER_USER=tester ./scripts/install.sh
 test -L /etc/nginx/sites-enabled/default
@@ -44,13 +48,24 @@ grep -q 'restart pager-decode.service pager-health.timer' /tmp/services
 curl -fsS http://127.0.0.1:8000/ | cmp - web/index.html
 log=/var/lib/pager/messages.log
 runuser -u tester -- bash -c 'echo synthetic > /var/lib/pager/messages.log'
+runuser -u tester -- bash -c 'echo previous > /var/lib/pager/rtl_fm.err'
+exec 4>>/var/lib/pager/rtl_fm.err
 exec 3>>"$log"
 chmod 775 /var/lib/pager
 logrotate -f -s /tmp/rotation /etc/logrotate.d/pager-messages
 grep -qx synthetic "$log.1"
 test ! -s "$log"
+echo current >&4
+grep -qx previous /var/lib/pager/rtl_fm.err.1
+grep -qx current /var/lib/pager/rtl_fm.err
 echo continued >&3
 curl -fsS -r -10 http://127.0.0.1:8000/data/messages.log | grep -qx continued
 runuser -u tester -- /usr/local/bin/pager-health-check.sh
 curl -fsS http://127.0.0.1:8000/data/health.json | grep -q '"log_bytes":10'
+for name in messages.log health.json; do
+  mv "/var/lib/pager/$name" "/var/lib/pager/$name.saved"
+  ln -s "/var/lib/pager/$name.saved" "/var/lib/pager/$name"
+  status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000/data/$name")
+  [[ $status == 403 || $status == 404 ]]
+done
 echo 'PASS legacy guards, install, upgrade, unit verification, nginx, rotation, writes and health'
