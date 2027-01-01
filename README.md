@@ -2,7 +2,7 @@
 
 A lightweight Raspberry Pi + RTL-SDR + nginx web frontend for replacing the classic Windows + PDW POCSAG monitoring stack with a cheap SDR dongle and a browser.
 
-This project packages the working system currently running in Daniel's homelab so it can be redeployed on other Debian/Raspberry Pi hosts.
+This project packages the working system currently running in my homelab so it can be redeployed on other Debian/Raspberry Pi hosts.
 
 ## What it does
 
