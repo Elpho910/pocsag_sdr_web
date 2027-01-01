@@ -1,42 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-CONFIG_FILE=${CONFIG_FILE:-/etc/pager-sdr-web/pager.env}
-if [[ -f "$CONFIG_FILE" ]]; then
-  # shellcheck disable=SC1090
-  source "$CONFIG_FILE"
-fi
-
-: "${LOG_FILE:=/var/lib/pager/messages.log}"
-: "${HEALTH_FILE:=/var/lib/pager/health.json}"
-
+dir=/var/lib/pager
+log=$dir/messages.log
 rtl=0
 mm=0
-pidof rtl_fm >/dev/null 2>&1 && rtl=1
-pidof multimon-ng >/dev/null 2>&1 && mm=1
-
+# Restrict process checks to this decoder on unified cgroup systems.
+group=/sys/fs/cgroup/system.slice/pager-decode.service/cgroup.procs
+if [[ -f /sys/fs/cgroup/cgroup.controllers ]]; then
+  if [[ -r $group ]]; then
+    while read -r pid; do
+      name=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+      case "$name" in rtl_fm) rtl=1;; multimon-ng) mm=1;; esac
+    done < "$group"
+  fi
+else
+  pidof rtl_fm >/dev/null && rtl=1
+  pidof multimon-ng >/dev/null && mm=1
+fi
 now=$(date +%s)
-last_mod=0
-size=0
-if [[ -f "$LOG_FILE" ]]; then
-  last_mod=$(stat -c %Y "$LOG_FILE" 2>/dev/null || echo 0)
-  size=$(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0)
-fi
-
 age=999999
-if [[ "$last_mod" -gt 0 ]]; then
-  age=$((now-last_mod))
+size=0
+if [[ -f $log ]]; then
+  read -r modified size < <(stat -c '%Y %s' "$log")
+  age=$((now-modified))
 fi
-
-status="degraded"
-if [[ "$rtl" -eq 1 && "$mm" -eq 1 ]]; then
-  status="running"
+status=degraded
+if (( rtl && mm )); then
+  status=running
+  if (( size > 0 && age <= 1200 )); then status=live; fi
 fi
-if [[ "$status" == "running" && "$size" -gt 0 && "$age" -le 1200 ]]; then
-  status="live"
-fi
-
-mkdir -p "$(dirname "$HEALTH_FILE")"
+tmp=$(mktemp "$dir/.health.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
 printf '{"status":"%s","rtl_fm":%s,"multimon":%s,"log_age_sec":%s,"log_bytes":%s,"updated_at":%s}\n' \
-  "$status" "$rtl" "$mm" "$age" "$size" "$now" > "$HEALTH_FILE"
-chmod 664 "$HEALTH_FILE" || true
+  "$status" "$rtl" "$mm" "$age" "$size" "$now" > "$tmp"
+chmod 644 "$tmp"
+mv -fT "$tmp" "$dir/health.json"

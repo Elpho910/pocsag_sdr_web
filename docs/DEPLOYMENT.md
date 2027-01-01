@@ -14,15 +14,16 @@ Fresh install:
 sudo ./scripts/install.sh
 ```
 
-Existing install update:
+UI-only update on an existing install (requires curl):
 
 ```bash
-git pull
-sudo ./scripts/install.sh
-sudo systemctl restart pager-decode pager-health.timer nginx
+git pull --ff-only
+sudo ./scripts/update-ui.sh
 ```
 
-The installer will:
+For a full packaged upgrade, back up the host settings and run `sudo ./scripts/install.sh` during a maintenance window. This restarts decoding. See [operations](OPERATIONS.md) for the legacy migration checks.
+
+The full installer will:
 
 - install required apt packages
 - create `/etc/pager-sdr-web`
@@ -46,9 +47,9 @@ Key values:
 - `RTL_FREQUENCY` - pager frequency, e.g. `148.7125M`
 - `RTL_DEVICE` - SDR index from `rtl_test`
 - `RTL_GAIN` - blank for auto, or numeric gain
-- `POCSAG_MODES` - default `"POCSAG512 POCSAG1200 POCSAG2400"` (must be quoted because the env file is sourced by bash)
+- `POCSAG_MODES` - default `"POCSAG512 POCSAG1200 POCSAG2400"` (must be quoted for the systemd environment file)
 - `DEDUP_WINDOW` - duplicate suppression window in seconds
-- `WEB_PORT` - nginx listen port metadata reference; if you change this, also update the nginx site file
+- The packaged nginx site uses port 8000 and fixed data paths. See [operations](OPERATIONS.md).
 
 ## 4. Validate
 

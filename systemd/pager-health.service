@@ -4,4 +4,11 @@ After=pager-decode.service
 
 [Service]
 Type=oneshot
+User=__PAGER_USER__
+Group=__PAGER_GROUP__
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pager
+ProtectHome=true
+PrivateTmp=true
 ExecStart=/usr/local/bin/pager-health-check.sh

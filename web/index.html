@@ -421,30 +421,106 @@ function renderLines(text){
   updateRelativeAges();
 }
 
-async function refreshLog(){
-  try{
-    const r=await fetch('/data/messages.log?ts='+Date.now(),{cache:'no-store'});
-    const t=await r.text();
-    if(t!==last){
-      last=t;
-      renderLines(t);
-      const nearTop=logEl.scrollTop<120;
-      if(nearTop){ logEl.scrollTop=0; }
-      updateToLatestButton();
+// nginx serves an append-only file. Verify a small overlap on each poll so
+// rotation and replacement are detected even if the file has already regrown.
+const tailLimit = 256 * 1024;
+let tail = new Uint8Array(), endOffset = 0, previousLines = '';
+let fetchingLog = false, fetchingHealth = false;
+
+async function readWindow(start) {
+  const range = start === null ? '-' + tailLimit : start + '-' + (start + tailLimit - 1);
+  const r = await fetch('/data/messages.log', {
+    cache:'no-store', headers:{Range:'bytes=' + range}, signal:AbortSignal.timeout(10000)
+  });
+  const size = Number(r.headers.get('Content-Length'));
+  const span = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get('Content-Range') || '');
+  if (r.status === 416) {
+    await r.body?.cancel();
+    if (r.headers.get('Content-Range') === 'bytes */0') {
+      return {bytes:new Uint8Array(), first:0, total:0};
     }
+    if (start !== null) return readWindow(null);
+    throw Error('Invalid range');
+  }
+  // Never consume an unexpected full-size log if a proxy strips Range.
+  if (!r.headers.has('Content-Length') || size > tailLimit ||
+      !(r.status === 206 && span || r.status === 200)) {
+    await r.body?.cancel();
+    throw Error('Unsupported log response');
+  }
+  const first = span ? Number(span[1]) : 0;
+  const total = span ? Number(span[3]) : size;
+  if (first + size !== total) {
+    await r.body?.cancel();
+    if (start !== null) return readWindow(null);
+    throw Error('Incomplete tail');
+  }
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes.length !== size) throw Error('Short read');
+  return {bytes, first, total};
+}
+
+async function pollLog() {
+  const overlap = Math.min(128, tail.length);
+  const start = overlap ? endOffset - overlap : null;
+  let part = await readWindow(start);
+  const continuous = overlap && part.first === start && part.total >= endOffset &&
+    tail.subarray(-overlap).every((b,i) => b === part.bytes[i]);
+  if (continuous) {
+    if (part.total === endOffset) return;
+    const joined = new Uint8Array(tail.length + part.bytes.length - overlap);
+    joined.set(tail);
+    joined.set(part.bytes.subarray(overlap), tail.length);
+    tail = joined.slice(-tailLimit);
+  } else {
+    if (part.first > 0 && part.bytes.length < tailLimit) part = await readWindow(null);
+    if (endOffset) previousLines = last;
+    tail = part.bytes;
+  }
+  endOffset = part.total;
+  // Keep raw bytes until a newline arrives, including split UTF-8 characters.
+  const begin = endOffset > tail.length ? tail.indexOf(10) + 1 : 0;
+  const stop = tail.lastIndexOf(10);
+  const text = stop < begin ? '' : new TextDecoder().decode(tail.subarray(begin, stop));
+  const recent = [previousLines,text].filter(Boolean).join('\n').split('\n').slice(-400).join('\n');
+  if (recent !== last) {
+    const nearTop = logEl.scrollTop < 120;
+    renderLines(recent);
+    last = recent;
+    if (nearTop) logEl.scrollTop = 0;
+    updateToLatestButton();
+  }
+}
+
+async function refreshLog(){
+  if (fetchingLog) return;
+  fetchingLog = true;
+  try {
+    await pollLog();
     setBadge(statusEl,'connected', '#1b5e20');
-  }catch(e){ setBadge(statusEl,'error', '#7f1d1d'); }
+  } catch {
+    setBadge(statusEl,'error', '#7f1d1d');
+  } finally { fetchingLog = false; }
 }
 
 async function refreshHealth(){
-  try{
-    const r=await fetch('/data/health.json?ts='+Date.now(),{cache:'no-store'});
-    const h=await r.json();
+  if (fetchingHealth) return;
+  fetchingHealth = true;
+  try {
+    const r = await fetch('/data/health.json',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if (!r.ok) throw Error('Health unavailable');
+    const h = await r.json();
+    const clock = Date.parse(r.headers.get('Date')) || Date.now();
+    if (!Number.isFinite(h.updated_at) || Math.abs(clock/1000 - h.updated_at) > 75) {
+      setBadge(healthEl,'health: stale','#7f1d1d');
+      return;
+    }
     const age=(h.log_age_sec===999999)?'n/a':(h.log_age_sec+'s');
     const txt='health:'+h.status+' rtl:'+h.rtl_fm+' mm:'+h.multimon+' age:'+age;
     let bg='#7f1d1d'; if(h.status==='live') bg='#1b5e20'; else if(h.status==='running') bg='#7c5a00';
     setBadge(healthEl,txt,bg);
   }catch(e){ setBadge(healthEl,'health: unavailable','#7f1d1d'); }
+  finally { fetchingHealth = false; }
 }
 
 saveBtn.addEventListener('click', saveKeywords);

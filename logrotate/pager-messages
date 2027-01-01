@@ -1,0 +1,10 @@
+/var/lib/pager/messages.log /var/lib/pager/rtl_fm.err {
+    su __PAGER_USER__ __PAGER_GROUP__
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

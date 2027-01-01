@@ -47,11 +47,12 @@ RTL-SDR dongle
 ## Quick start
 
 ```bash
+sudo apt-get install -y git
 git clone https://github.com/Elpho910/pocsag_sdr_web.git
 cd pocsag_sdr_web
 sudo ./scripts/install.sh
 sudo nano /etc/pager-sdr-web/pager.env
-sudo systemctl restart pager-decode pager-health.timer nginx
+sudo systemctl restart pager-decode
 ```
 
 Then browse to:
@@ -64,20 +65,13 @@ If the system is already working and you just want the newer GUI/features:
 
 ```bash
 cd /path/to/pocsag_sdr_web
-git pull
-sudo ./scripts/install.sh
-sudo systemctl restart pager-decode pager-health.timer nginx
+git pull --ff-only
+sudo ./scripts/update-ui.sh
 ```
 
-What this update does:
+This updates the page and favicon, verifies the served files and keeps a private backup. Refresh existing tabs once. It leaves the receiver, nginx and systemd alone.
 
-- refreshes the web UI files
-- refreshes helper scripts
-- refreshes systemd units
-- refreshes nginx config
-- keeps your existing `/etc/pager-sdr-web/pager.env`
-
-After the update, hard-refresh the browser page if the old UI is still cached.
+For a full packaged upgrade, legacy Pi precautions, settings and test instructions, see [operations](docs/OPERATIONS.md).
 
 ## Default runtime paths
 
@@ -93,10 +87,10 @@ Edit `/etc/pager-sdr-web/pager.env`:
 - `RTL_FREQUENCY=148.7125M`
 - `RTL_DEVICE=0`
 - `RTL_GAIN=` blank for automatic gain
-- `POCSAG_MODES="POCSAG512 POCSAG1200 POCSAG2400"` must stay quoted because the env file is sourced by bash
+- `POCSAG_MODES="POCSAG512 POCSAG1200 POCSAG2400"` must stay quoted for the systemd environment file
 - `RTL_SAMPLE_RATE=22050`
 - `DEDUP_WINDOW=60`
-- `WEB_PORT=8000`
+- `RTL_PPM`, `RTL_FIR_SIZE`, `RTL_ATAN_MODE` and `BCH_LEVEL` are described in [operations](docs/OPERATIONS.md).
 
 ## Notes
 

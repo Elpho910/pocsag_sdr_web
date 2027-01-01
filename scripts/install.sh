@@ -1,59 +1,84 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-if [[ ${EUID} -ne 0 ]]; then
-  echo "Run as root: sudo ./scripts/install.sh" >&2
-  exit 1
+[[ $EUID == 0 ]] || { echo 'Use sudo ./scripts/install.sh' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+die() { echo "$*" >&2; exit 1; }
+unit=/etc/systemd/system/pager-decode.service
+envfile=/etc/pager-sdr-web/pager.env
+site=/etc/nginx/sites-available/pager-sdr-web
+link=/etc/nginx/sites-enabled/pager-sdr-web
+# Never convert an inline receiver pipeline into the packaged one implicitly.
+if [[ -e $unit ]] && ! grep -qx 'ExecStart=/usr/local/bin/run-pager-decode.sh' "$unit"; then
+  die 'Custom decoder detected. Use scripts/update-ui.sh or plan a manual migration.'
 fi
-
-REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-PAGER_USER=${SUDO_USER:-${PAGER_USER:-daniel}}
-PAGER_GROUP=${PAGER_GROUP:-$PAGER_USER}
-PAGER_HOME=$(getent passwd "$PAGER_USER" | cut -d: -f6)
-if [[ -z "$PAGER_HOME" ]]; then
-  echo "Could not resolve home directory for user $PAGER_USER" >&2
-  exit 1
+for other in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
+  [[ -f $other && $other != "$link" ]] || continue
+  if grep -Eq '^[[:space:]]*listen[[:space:]]+([^;[:space:]]*:)?8000([;[:space:]]|$)' "$other"; then
+    die "Port 8000 already configured in $other. Use scripts/update-ui.sh."
+  fi
+done
+if [[ -e $link || -L $link ]]; then
+  [[ -L $link && $(readlink -f "$link") == "$site" ]] || die "Unexpected site: $link"
 fi
-
+existing=''
+if [[ -f $unit ]]; then
+  existing=$(sed -n 's/^User=//p' "$unit")
+fi
+user=${PAGER_USER:-${existing:-${SUDO_USER:-}}}
+[[ $user =~ ^[a-z_][a-z0-9_-]*$ ]] && id "$user" >/dev/null && [[ $(id -u "$user") != 0 ]] ||
+  die 'Specify an existing non-root account with sudo PAGER_USER=... ./scripts/install.sh'
+[[ -z $existing || $user == "$existing" ]] || die 'Migrate service account ownership manually first.'
+group=$(id -gn "$user")
+home=$(getent passwd "$user" | cut -d: -f6)
+[[ $group =~ ^[a-z_][a-z0-9_-]*$ && $home =~ ^/[a-zA-Z0-9_./-]+$ && -d $home ]] || die 'Check account group and home.'
+[[ ! -L $envfile && ! -L /var/lib/pager ]] || die 'Refusing symlinked configuration or data directory.'
+if [[ -e $envfile ]]; then
+  [[ -f $envfile ]] || die 'Expected a regular pager.env file.'
+  if grep -E '^(LOG_FILE|LOG_DIR|HEALTH_FILE|RTL_ERROR_LOG|WEB_PORT|WEB_ROOT)=' "$envfile" |
+    grep -Ev '^(LOG_FILE=/var/lib/pager/messages.log|LOG_DIR=/var/lib/pager|HEALTH_FILE=/var/lib/pager/health.json|RTL_ERROR_LOG=/var/lib/pager/rtl_fm.err|WEB_PORT=8000|WEB_ROOT=/var/www/pager-ui)$'; then
+    die 'Custom paths or port detected. Review migration before installing.'
+  fi
+fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y nginx rtl-sdr multimon-ng python3
-
-install -d -m 775 -o "$PAGER_USER" -g "$PAGER_GROUP" /var/lib/pager
-install -d -m 755 /etc/pager-sdr-web
-install -d -m 755 /var/www/pager-ui
-
-if [[ ! -f /etc/pager-sdr-web/pager.env ]]; then
-  sed     -e "s/^PAGER_USER=.*/PAGER_USER=$PAGER_USER/"     -e "s/^PAGER_GROUP=.*/PAGER_GROUP=$PAGER_GROUP/"     -e "s#^WORKDIR=.*#WORKDIR=$PAGER_HOME#"     "$REPO_DIR/config/pager.env.example" > /etc/pager-sdr-web/pager.env
-  chmod 664 /etc/pager-sdr-web/pager.env
-  chown "$PAGER_USER":"$PAGER_GROUP" /etc/pager-sdr-web/pager.env
+apt-get install -y nginx rtl-sdr multimon-ng python3 curl logrotate sysvinit-utils
+install -d -m 755 /etc/pager-sdr-web /var/www/pager-ui
+install -d -m 755 -o "$user" -g "$group" /var/lib/pager
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+render() {
+  sed -e "s#__PAGER_USER__#$user#g" -e "s#__PAGER_GROUP__#$group#g" -e "s#__WORKDIR__#$home#g" "$1"
+}
+for f in pager-decode.service pager-health.service pager-health.timer; do
+  render "systemd/$f" > "$tmp/$f"
+done
+render logrotate/pager-messages > "$tmp/pager-messages"
+logrotate -d "$tmp/pager-messages" >/dev/null 2>&1 || die 'Invalid logrotate policy'
+# Preserve the original configuration as data. No shell ever sources it.
+if [[ -f $envfile ]]; then
+  cp -- "$envfile" "$tmp/pager.env"
+else
+  cp config/pager.env.example "$tmp/pager.env"
 fi
-
-install -m 755 "$REPO_DIR/scripts/pager-clean-filter.py" /usr/local/bin/pager-clean-filter.py
-install -m 755 "$REPO_DIR/scripts/pager-health-check.sh" /usr/local/bin/pager-health-check.sh
-install -m 755 "$REPO_DIR/scripts/run-pager-decode.sh" /usr/local/bin/run-pager-decode.sh
-
-sed \
-  -e "s#__PAGER_USER__#$PAGER_USER#" \
-  -e "s#__PAGER_GROUP__#$PAGER_GROUP#" \
-  -e "s#__WORKDIR__#$PAGER_HOME#" \
-  "$REPO_DIR/systemd/pager-decode.service" > /etc/systemd/system/pager-decode.service
-chmod 644 /etc/systemd/system/pager-decode.service
-install -m 644 "$REPO_DIR/systemd/pager-health.service" /etc/systemd/system/pager-health.service
-install -m 644 "$REPO_DIR/systemd/pager-health.timer" /etc/systemd/system/pager-health.timer
-
-install -m 644 "$REPO_DIR/web/index.html" /var/www/pager-ui/index.html
-install -m 644 "$REPO_DIR/web/favicon.svg" /var/www/pager-ui/favicon.svg
-
-install -m 644 "$REPO_DIR/nginx/pager-sdr-web.conf" /etc/nginx/sites-available/pager-sdr-web
-ln -sf /etc/nginx/sites-available/pager-sdr-web /etc/nginx/sites-enabled/pager-sdr-web
-rm -f /etc/nginx/sites-enabled/default
-
+install -o root -g root -m 600 "$tmp/pager.env" "$envfile"
+# Keep the previous nginx configuration if the staged site fails validation.
+if [[ -e $site ]]; then cp "$site" "$tmp/old-site"; fi
+if [[ -L $link ]]; then touch "$tmp/enabled"; fi
+install -m 644 nginx/pager-sdr-web.conf "$site"
+ln -sfn "$site" "$link"
+if ! nginx -t; then
+  if [[ ! -e $tmp/enabled ]]; then unlink "$link"; fi
+  if [[ -e $tmp/old-site ]]; then cp "$tmp/old-site" "$site"; else unlink "$site"; fi
+  die 'nginx validation failed, restored the prior site.'
+fi
+install -m 755 scripts/{pager-clean-filter.py,pager-health-check.sh,run-pager-decode.sh} /usr/local/bin/
+install -m 644 "$tmp"/*.service "$tmp"/*.timer /etc/systemd/system/
+install -m 644 "$tmp/pager-messages" /etc/logrotate.d/
 systemctl daemon-reload
-systemctl enable --now pager-decode.service
-systemctl enable --now pager-health.timer
-nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
-
-echo "Installed. Edit /etc/pager-sdr-web/pager.env if frequency or SDR settings need changing."
+bash scripts/update-ui.sh
+systemctl enable pager-decode.service pager-health.timer
+systemctl restart pager-decode.service pager-health.timer
+systemctl start pager-health.service
+echo "Installed for $user. Edit $envfile and restart pager-decode after tuning changes."

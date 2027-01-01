@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=-/etc/pager-sdr-web/pager.env
+EnvironmentFile=/etc/pager-sdr-web/pager.env
 User=__PAGER_USER__
 Group=__PAGER_GROUP__
 WorkingDirectory=__WORKDIR__

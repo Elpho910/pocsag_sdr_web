@@ -8,16 +8,16 @@ If the Pi already has this project installed and you only want the newer GUI/fea
 
 ```bash
 cd /path/to/pocsag_sdr_web
-git pull
-sudo ./scripts/install.sh
-sudo systemctl restart pager-decode pager-health.timer nginx
+git pull --ff-only
+sudo ./scripts/update-ui.sh
 ```
 
-Then hard-refresh the browser page so the new JavaScript is loaded.
+This requires curl. For full upgrades see [operations](OPERATIONS.md). Then hard-refresh the browser page so the new JavaScript is loaded.
 
 ## 1. Install the project
 
 ```bash
+sudo apt-get install -y git
 git clone https://github.com/Elpho910/pocsag_sdr_web.git
 cd pocsag_sdr_web
 sudo ./scripts/install.sh
