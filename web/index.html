@@ -94,6 +94,21 @@
       .entry{font-size:12.5px}
       .rule-grid{grid-template-columns:1fr}
     }
+    /* Keep scrolling visible without a bright gutter on the dark panels. */
+    @media (forced-colors: none){
+      #log,.controls{scrollbar-width:thin;scrollbar-color:#59677c transparent}
+      @supports selector(::-webkit-scrollbar){
+        #log,.controls{scrollbar-width:auto;scrollbar-color:auto}
+        :is(#log,.controls)::-webkit-scrollbar{width:10px;height:10px}
+        :is(#log,.controls)::-webkit-scrollbar-track{background:transparent}
+        :is(#log,.controls)::-webkit-scrollbar-thumb{
+          background:#59677c;background-clip:padding-box;
+          border:2px solid transparent;border-radius:10px;
+        }
+        :is(#log,.controls)::-webkit-scrollbar-thumb:hover{background-color:#8494ab}
+        :is(#log,.controls)::-webkit-scrollbar-thumb:active{background-color:var(--accent)}
+      }
+    }
   </style>
 </head>
 <body>
