@@ -41,6 +41,7 @@ From the repository root, use Python 3 and Node 20 or newer. The UI tests use a 
 ```sh
 python3 -B -m unittest discover -s tests
 node tests/feed.cjs
+node tests/truncation.cjs
 docker build -t pager-audit:local - < tests/Dockerfile
 tar cf - scripts config tests systemd web nginx logrotate | docker run --rm -i --network none --workdir /app -e PAGER_TEST_CONTAINER=1 pager-audit:local bash -c 'tar xf - && bash tests/debian.sh'
 ```

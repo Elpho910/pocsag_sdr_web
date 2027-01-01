@@ -73,6 +73,12 @@ This updates the page and favicon, verifies the served files and keeps a private
 
 For a full packaged upgrade, legacy Pi precautions, settings and test instructions, see [operations](docs/OPERATIONS.md).
 
+## Possible cutoffs
+
+The feed marks messages near the observed 240-character limit with **Possibly truncated**. A letter or digit at the end of a 238–240 character Alpha field is a clue, so complete messages can also be flagged. Heartbeats are excluded.
+
+Expand **Longer received copy** to see a separate received line with its own timestamp, address and routing header. The character count compares the text after `//`. The feed looks in the latest 400 rows for a different routing prefix within 90 seconds, with at least 30 characters of matching body text and at least six additional characters following the entire original body. If continuations conflict, it shows no suggested copy. A longer copy may itself be incomplete. Both originals stay in the feed and the log is unchanged.
+
 ## Default runtime paths
 
 - UI root: `/var/www/pager-ui`

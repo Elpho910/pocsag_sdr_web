@@ -62,6 +62,12 @@
     .entry:nth-child(even){background:#181e28;border-left-color:#6c5b7b}
     .entry:first-child{border-top:0}
     .entry .hb{color:#7fb3e8;font-weight:600}
+    .clip-hint{display:inline-block;vertical-align:middle;padding:1px 6px;border-radius:5px;background:#f5b94218;color:#f6c66d;font:500 11px/1.55 system-ui,sans-serif}
+    .clip-copy{margin-top:6px;white-space:normal}
+    .clip-copy summary{cursor:pointer;color:#99bfff;font:500 12px/1.7 system-ui,sans-serif}
+    .clip-copy summary:hover{text-decoration:underline}
+    .clip-copy summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .clip-original{margin-top:6px;padding:8px 10px;border-left:2px solid #7396ce;background:#0b132060;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
     .entry.new-msg{
       animation:newPulse 1.2s ease 2;
       box-shadow:inset 0 0 0 1px rgba(106,162,255,.55), 0 0 0 1px rgba(106,162,255,.25);
@@ -395,6 +401,57 @@ function highlightLine(line){
   return {isHeartbeat, matchedRule, rowStyle, html: tsHtml + bodyHtml};
 }
 
+// Measure only the transmitted Alpha field, including its routing prefix.
+function copyInfo(line) {
+  const m = /^\[(.{19})\]\s+POCSAG\d+:\s+Address:\s*\d+\s+Function:\s*\d+\s+Alpha:\s*(.+)$/i.exec(line);
+  if (!m || isHeartbeatMessage(line)) return null;
+  const date = parseTs('[' + m[1] + ']');
+  if (!date) return null;
+  const alpha = m[2].trim();
+  const separator = alpha.indexOf('//');
+  const route = separator < 0 ? "" : alpha.slice(0,separator).trim();
+  const body = alpha.slice(separator < 0 ? 0 : separator + 2).trim();
+  return {line, route, time:date.getTime(), body, length:Array.from(alpha).length};
+}
+
+function copyHints(lines) {
+  const rows = lines.map(copyInfo);
+  const groups = new Map();
+  for (const row of rows) {
+    if (!row || !row.route || row.body.length < 30) continue;
+    const key = row.body.slice(0,30);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(row);
+  }
+  return rows.map(row => {
+    if (!row || row.length < 238 || row.length > 240) return null;
+    const matches = (groups.get(row.body.slice(0,30)) || []).filter(other =>
+      row.route && other.route !== row.route && Math.abs(row.time - other.time) <= 90000 &&
+      other.body.length >= row.body.length + 6 && other.body.startsWith(row.body));
+    // Never choose between conflicting continuations or splice messages.
+    const best = matches.sort((a,b) => b.body.length - a.body.length)[0];
+    if (best && matches.every(m => best.body.startsWith(m.body))) {
+      return {copy:best.line, extra:best.body.length - row.body.length};
+    }
+    if (!/[\p{L}\p{N}]$/u.test(row.body)) return null;
+    return {reason:matches.length ? 'Several possible endings disagree.' :
+      'No matching longer copy in the recent feed.'};
+  });
+}
+
+let previousRows = [];
+function copyMarkup(hint, idx, expanded) {
+  if (!hint) return '';
+  const label = 'Possibly truncated';
+  if (!hint.copy) {
+    return ' <span class="clip-hint" title="Near the observed 240-character limit. ' +
+      hint.reason + '">' + label + '</span>';
+  }
+  return '<details class="clip-copy" data-row="' + idx + '"' + (expanded ? ' open' : '') +
+    '><summary><span class="clip-hint">' + label + '</span> Longer received copy (+' +
+    hint.extra + ' characters)</summary><div class="clip-original">' + esc(hint.copy) + '</div></details>';
+}
+
 function renderLines(text){
   const cleaned=(text||'').trimEnd();
   if(!cleaned){
@@ -411,11 +468,15 @@ function renderLines(text){
     prevNewest='';
     return;
   }
+  const expanded = new Set(Array.from(logEl.querySelectorAll('details.clip-copy[open]'),
+    el => previousRows[Number(el.dataset.row)]));
+  const hints = copyHints(visibleLines);
+  previousRows = visibleLines;
   logEl.innerHTML=visibleLines.map((line,idx)=>{
     const h=highlightLine(line);
     const cls=[ 'entry', (hasNewTop && idx===0)?'new-msg':'' ].filter(Boolean).join(' ');
     const styleAttr = h.rowStyle ? ` style="${h.rowStyle}"` : '';
-    return `<div class="${cls}"${styleAttr}>${h.html}</div>`;
+    return `<div class="${cls}"${styleAttr}>${h.html}${copyMarkup(hints[idx],idx,expanded.has(line))}</div>`;
   }).join('');
   prevNewest=newestNow;
   updateRelativeAges();
